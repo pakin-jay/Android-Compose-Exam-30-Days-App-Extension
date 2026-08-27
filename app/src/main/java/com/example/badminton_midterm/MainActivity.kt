@@ -4,9 +4,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,16 +14,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -37,7 +37,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -66,103 +65,187 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun BadmintonApp() {
+    var expandedCardIndex by remember { mutableStateOf<Int?>(null) }
+    var completedDays by remember { mutableStateOf(setOf<Int>()) }
+    var selectedFilter by remember { mutableStateOf("All") }
+
+    // 👉 1. สร้าง State สำหรับเก็บข้อความที่พิมพ์ค้นหา
+    var searchQuery by remember { mutableStateOf("") }
+
     Scaffold(
         topBar = {
             BadmintonTopAppBar()
         }
     ) { innerPadding ->
-        LazyColumn(contentPadding = innerPadding) {
-            items(trainingDays) { day ->
-                TrainingDayItem(
-                    trainingDay = day,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .fillMaxWidth()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            val completedCount = completedDays.size
+            val totalCount = trainingDays.size
+
+            ProgressHeader(
+                completedCount = completedCount,
+                totalCount = totalCount,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // 👉 2. เพิ่มช่อง Search Bar ตรงนี้
+            androidx.compose.material3.OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                label = { Text("Search training days...") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                singleLine = true
+            )
+
+            // แถบปุ่มกด Filter (All, Completed, Incomplete)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterButton(
+                    text = "All",
+                    isSelected = selectedFilter == "All",
+                    onClick = { selectedFilter = "All" }
                 )
+                FilterButton(
+                    text = "Completed",
+                    isSelected = selectedFilter == "Completed",
+                    onClick = { selectedFilter = "Completed" }
+                )
+                FilterButton(
+                    text = "Incomplete",
+                    isSelected = selectedFilter == "Incomplete",
+                    onClick = { selectedFilter = "Incomplete" }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // 👉 3. อัปเดต .filter() ให้กรองทั้งสถานะ (Filter) และข้อความค้นหา (Search) พร้อมกัน
+            val filteredDays = trainingDays.filter { day ->
+                val isCompleted = completedDays.contains(day.dayNumber)
+
+                // เช็คสถานะปุ่ม Filter
+                val matchesFilter = when (selectedFilter) {
+                    "Completed" -> isCompleted
+                    "Incomplete" -> !isCompleted
+                    else -> true
+                }
+
+                // ดึงชื่อหัวข้อมาเทียบกับคำค้นหา (รองรับทั้งพิมพ์เล็ก/ใหญ่)
+                val titleText = stringResource(day.titleResourceId)
+                val dayString = "Day ${day.dayNumber}"
+
+                val matchesSearch = searchQuery.isBlank() ||
+                        titleText.contains(searchQuery, ignoreCase = true) ||
+                        dayString.contains(searchQuery, ignoreCase = true)
+
+                matchesFilter && matchesSearch
+            }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize()
+            ) {
+                itemsIndexed(filteredDays) { index, day ->
+                    val isExpanded = expandedCardIndex == index
+                    val isCompleted = completedDays.contains(day.dayNumber)
+
+                    TrainingDayItem(
+                        trainingDay = day,
+                        isExpanded = isExpanded,
+                        isCompleted = isCompleted,
+                        onCardClick = {
+                            expandedCardIndex = if (isExpanded) null else index
+                        },
+                        onCheckedChange = { checked ->
+                            completedDays = if (checked) {
+                                completedDays + day.dayNumber
+                            } else {
+                                completedDays - day.dayNumber
+                            }
+                        },
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .fillMaxWidth()
+                    )
+                }
             }
         }
     }
 }
+
 
 @Composable
 fun TrainingDayItem(
     trainingDay: TrainingDay,
+    isExpanded: Boolean,
+    isCompleted: Boolean,
+    onCardClick: () -> Unit,
+    onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var expanded by remember { mutableStateOf(false) }
-
     Card(
         modifier = modifier,
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        onClick = onCardClick
     ) {
-        Column(
-            modifier = Modifier
-                .animateContentSize(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    )
-                )
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            // Day Number (e.g., "Day 1")
-            Text(
-                text = "Day ${trainingDay.dayNumber}",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Title (e.g., "Cardio Base")
-            Text(
-                text = stringResource(trainingDay.titleResourceId),
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Large Hero Image
-            Image(
-                painter = painterResource(trainingDay.imageResourceId),
-                contentDescription = null, // Decorative
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(200.dp)
-                    .clip(MaterialTheme.shapes.medium),
-                contentScale = ContentScale.Crop
-            )
-
-            // Row for the Expand Button
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
-                BadmintonItemButton(
-                    expanded = expanded,
-                    onClick = { expanded = !expanded }
+                Text(
+                    text = "Day ${trainingDay.dayNumber}",
+                    style = MaterialTheme.typography.titleMedium
                 )
+
+                // Checkbox และ ลูกศร
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = isCompleted,
+                        onCheckedChange = onCheckedChange
+                    )
+
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = null
+                    )
+                }
             }
 
-            // Description Text (Only visible when expanded)
-            if (expanded) {
-                Text(
-                    text = "Workout Details:",
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(bottom = 4.dp)
+            Text(
+                text = stringResource(trainingDay.titleResourceId),
+                style = MaterialTheme.typography.headlineSmall
+            )
+
+            if (isExpanded) {
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Image(
+                    painter = painterResource(id = trainingDay.imageResourceId),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(200.dp),
+                    contentScale = ContentScale.Crop
                 )
+
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = stringResource(trainingDay.descriptionResourceId),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.bodyMedium
                 )
             }
         }
     }
 }
-
 @Composable
 private fun BadmintonItemButton(
     expanded: Boolean,
@@ -209,4 +292,28 @@ fun BadmintonDarkThemePreview() {
     Badminton_MidtermTheme(darkTheme = true) { // Fixed Theme Name
         BadmintonApp()
     }
+}
+@Composable
+fun ProgressHeader(completedCount: Int, totalCount: Int, modifier: Modifier = Modifier) {
+    Column(modifier = modifier.padding(16.dp)) {
+        Text(
+            text = "Progress: $completedCount / $totalCount Completed",
+            style = MaterialTheme.typography.titleMedium
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        LinearProgressIndicator(
+            progress = { completedCount.toFloat() / totalCount.toFloat() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+        )
+    }
+}
+@Composable
+fun FilterButton(text: String, isSelected: Boolean, onClick: () -> Unit) {
+    androidx.compose.material3.FilterChip(
+        selected = isSelected,
+        onClick = onClick,
+        label = { Text(text) }
+    )
 }
